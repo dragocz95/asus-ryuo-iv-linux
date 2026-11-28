@@ -94,7 +94,19 @@ Edit the `sysinfoDisplay` array. Available values:
 - **CPU temp**: Uses `k10temp` driver (`temp3_input`) — AMD Ryzen
 - **GPU temp**: Uses `amdgpu` driver (`temp1_input` = edge temperature)
 - **GPU fan/power**: From `amdgpu` hwmon
-- For Intel/NVIDIA, you'll need to adjust the sensor reading paths in `get_sensors()`
+- NVIDIA GPUs: when `nvidia-smi` is available, GPU index 0 supplies temperature,
+  utilization, fan percentage, power in watts and graphics clock in MHz. On hybrid
+  AMD/NVIDIA systems this selects the NVIDIA GPU. Fan speed is a percentage, not RPM.
+  Install your distribution's NVIDIA driver utilities if `nvidia-smi` is missing.
+  Unsupported optional readings such as laptop fan speed are sent as zero, matching
+  the existing payload convention. A missing utility, invalid temperature, command
+  error or one-second timeout falls back to the existing AMD readings.
+- Intel CPU sensors still require adapting the paths in `get_sensors()`.
+
+## Tests
+
+With the HID dependency installed, run `python3 -m unittest discover -s tests -v`.
+These tests do not open the cooler or invoke a real NVIDIA process.
 
 ## How It Works
 

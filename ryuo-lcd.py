@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ASUS ROG RYUO IV LCD - Send sensor data via USB HID (hidapi)"""
 import json, time, struct, os, sys, subprocess
+import math
 
 try:
     import hid
@@ -38,6 +39,38 @@ except ModuleNotFoundError:
 
 VID = 0x0B05
 PID = 0x1C76
+
+def get_nvidia_sensors():
+    """Read the first NVIDIA GPU, or leave the existing AMD path in use.
+
+    Fan speed is a percentage (NVIDIA does not report RPM here). Optional
+    unsupported fields retain the existing zero convention in the HID payload.
+    """
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--id=0",
+             "--query-gpu=temperature.gpu,utilization.gpu,fan.speed,power.draw,clocks.current.graphics",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, check=True, timeout=1,
+        )
+        fields = result.stdout.strip().split(",")
+        if len(fields) != 5:
+            return None
+        temperature = float(fields[0])
+        if not math.isfinite(temperature) or not 0 <= temperature <= 130:
+            return None
+        values = []
+        for raw, maximum in zip(fields[1:], (100, 100, math.inf, math.inf)):
+            try:
+                value = float(raw.strip())
+                values.append(int(value) if math.isfinite(value) and 0 <= value <= maximum else 0)
+            except ValueError:
+                values.append(0)
+        usage, fan, power, speed = values
+        return {"temperature": str(temperature), "usage": usage, "load": usage,
+                "fan": fan, "power": power, "speed": speed, "voltage": 0.0}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
 
 def get_sensors():
     cpu_temp = gpu_temp = 0.0
@@ -77,11 +110,15 @@ def get_sensors():
     total_mem = mi['MemTotal'] * 1024
     used_mem = (mi['MemTotal'] - mi['MemAvailable']) * 1024
 
+    gpu = get_nvidia_sensors()
+    if gpu is None:
+        gpu = {"temperature": str(gpu_temp), "usage": gpu_usage, "load": gpu_usage,
+               "fan": gpu_fan, "power": gpu_power, "speed": 0, "voltage": 0.0}
+
     return {
         "cpu": {"temperature": cpu_temp, "usage": cpu_usage, "load": cpu_usage,
                 "power": 0, "voltage": 0.0, "speedAverage": freq, "fanAverage": 0},
-        "gpu": {"temperature": str(gpu_temp), "usage": gpu_usage, "load": gpu_usage,
-                "fan": gpu_fan, "power": gpu_power, "speed": 0, "voltage": 0.0},
+        "gpu": gpu,
         "memory": {"total": total_mem, "used": used_mem,
                    "load": int(used_mem*100/max(1,total_mem)), "speed": 7600, "temperature": 0.0},
         "motherboard": {"temperature": 0.0},
